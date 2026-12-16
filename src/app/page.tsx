@@ -13,6 +13,8 @@ type CalEvent = { id: string; title: string; start: string | null; end: string |
 type WeeklyGoal = { id: number; text: string; category: string | null };
 type GoalCategory = { id: number; name: string; color: string };
 type HustleTarget = { id: number; hustle: string; target_text: string; target_count: number; current_count: number };
+type TutorClient = { name: string; subject: string; session_day: string | null; session_time: string | null };
+type UpcomingItem = { label: string; date: string; type: string };
 
 const MOOD_EMOJIS = ["😢", "😕", "😐", "🙂", "✨"];
 const MOOD_LABELS = ["Rough", "Meh", "Okay", "Good", "Amazing"];
@@ -60,6 +62,8 @@ export default function HomePage() {
   const [showAddTask, setShowAddTask] = useState(false);
   const [loading, setLoading] = useState(true);
   const [dbReady, setDbReady] = useState(false);
+  const [tutorClients, setTutorClients] = useState<TutorClient[]>([]);
+  const [upcoming, setUpcoming] = useState<UpcomingItem[]>([]);
 
   // Hustle targets
   const [hustleTargets, setHustleTargets] = useState<HustleTarget[]>([]);
@@ -144,6 +148,16 @@ export default function HomePage() {
   }, [today]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
+
+  useEffect(() => {
+    fetch("/api/next-up", { cache: "no-store" })
+      .then(r => r.json())
+      .then(d => {
+        setTutorClients(d.tutorClients ?? []);
+        setUpcoming(d.upcoming ?? []);
+      })
+      .catch(() => {/* schedule is optional */});
+  }, []);
 
   useEffect(() => {
     fetchCalendar();
@@ -362,6 +376,24 @@ export default function HomePage() {
   const fmtTime = (dt: string | null) => {
     if (!dt) return "";
     try { return format(parseISO(dt), "h:mm a"); } catch { return ""; }
+  };
+
+  const fmtSessionTime = (t: string | null) => {
+    if (!t) return "";
+    const [h, m] = t.split(":").map(Number);
+    if (isNaN(h)) return t;
+    return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h >= 12 ? "pm" : "am"}`;
+  };
+
+  const daysOfWeek = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const fmtUpcomingDate = (d: string) => {
+    try { return format(parseISO(d), "d MMM yyyy"); } catch { return d; }
+  };
+  const daysUntil = (d: string) => {
+    try {
+      const diff = Math.ceil((parseISO(d).getTime() - new Date().setHours(0,0,0,0)) / 86400000);
+      return diff;
+    } catch { return null; }
   };
 
   const todayDayIdx = new Date().getDay(); // 0=Sun … 6=Sat
@@ -1116,6 +1148,88 @@ export default function HomePage() {
           </div>
         )}
       </div>
+
+      {/* This Week */}
+      <div className="card px-5 py-4">
+        <div className="flex items-center gap-2 mb-4">
+          <span className="text-lg">📆</span>
+          <h2 className="font-display font-bold italic text-xl" style={{ color: "var(--text-dark)" }}>This Week</h2>
+        </div>
+        <div className="space-y-1">
+          {daysOfWeek.map((day, idx) => {
+            const isSat = idx === 6;
+            const isSun = idx === 0;
+            const isToday = idx === todayDayIdx;
+            const slots = tutorClients.filter(c => c.session_day === day);
+            const hasFixed = isSat || isSun;
+            if (slots.length === 0 && !hasFixed) return null;
+            return (
+              <div
+                key={day}
+                className="flex items-start gap-3 px-3 py-2.5 rounded-xl"
+                style={{ background: isToday ? "rgba(184,212,200,0.18)" : "transparent", border: isToday ? "1.5px solid rgba(143,173,160,0.25)" : "1.5px solid transparent" }}
+              >
+                <span className="text-xs font-semibold w-9 shrink-0 mt-0.5" style={{ color: isToday ? "var(--sage)" : "var(--text-soft)" }}>
+                  {day.slice(0, 3)}
+                </span>
+                <div className="flex-1 flex flex-wrap gap-1.5">
+                  {slots.map(c => (
+                    <span key={c.name} className="text-xs px-2 py-1 rounded-full font-medium" style={{ background: "var(--sage-pale)", color: "var(--sage)" }}>
+                      {c.name} · {c.subject}{c.session_time ? ` · ${fmtSessionTime(c.session_time)}` : ""}
+                    </span>
+                  ))}
+                  {isSat && (
+                    <span className="text-xs px-2 py-1 rounded-full font-medium" style={{ background: "rgba(237,232,245,0.7)", color: "var(--lavender)" }}>
+                      🎬 Batch film
+                    </span>
+                  )}
+                  {isSun && (
+                    <span className="text-xs px-2 py-1 rounded-full font-medium" style={{ background: "rgba(245,213,216,0.5)", color: "var(--rose)" }}>
+                      📋 Weekly review · 18:00
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {tutorClients.length === 0 && (
+            <p className="text-sm py-1 px-3" style={{ color: "var(--text-soft)" }}>
+              Add students in <a href="/tutoring" className="underline" style={{ color: "var(--sage)" }}>Tutoring</a> to see your session slots here.
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Next Up */}
+      {upcoming.length > 0 && (
+        <div className="card px-5 py-4">
+          <div className="flex items-center gap-2 mb-4">
+            <span className="text-lg">⏭️</span>
+            <h2 className="font-display font-bold italic text-xl" style={{ color: "var(--text-dark)" }}>Next Up</h2>
+          </div>
+          <div className="space-y-2">
+            {upcoming.map((item, i) => {
+              const days = daysUntil(item.date);
+              const isPast = days !== null && days < 0;
+              const isClose = days !== null && days >= 0 && days <= 30;
+              const color = isPast ? "var(--rose)" : isClose ? "var(--gold)" : "var(--sage)";
+              const typeEmoji = item.type === "pot" ? "💰" : item.type === "review" ? "⏱️" : item.type === "checklist" ? "✅" : "📌";
+              return (
+                <div key={i} className="flex items-center gap-3 px-3 py-2.5 rounded-xl" style={{ background: "rgba(250,246,240,0.8)", border: "1.5px solid rgba(200,184,224,0.2)" }}>
+                  <span className="text-base">{typeEmoji}</span>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium truncate" style={{ color: "var(--text-dark)" }}>{item.label}</p>
+                    <p className="text-xs" style={{ color: "var(--text-soft)" }}>{fmtUpcomingDate(item.date)}</p>
+                  </div>
+                  <span className="text-xs font-semibold shrink-0 px-2 py-0.5 rounded-full" style={{ background: color + "18", color }}>
+                    {days === null ? "" : days < 0 ? `${Math.abs(days)}d ago` : days === 0 ? "today" : `${days}d`}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Income strip */}
       <a href="/income" className="card px-5 py-4 flex items-center gap-4 hover:shadow-md transition-shadow block" style={{ textDecoration: "none" }}>
