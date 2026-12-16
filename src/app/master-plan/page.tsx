@@ -30,6 +30,7 @@ const TABS = [
   { key: "rules",      label: "Rules",         emoji: "📋" },
   { key: "project",    label: "90-Day",        emoji: "⏱️" },
   { key: "open",       label: "Open Items",    emoji: "📌" },
+  { key: "cycles",     label: "Cycles",        emoji: "🔄" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -1397,6 +1398,138 @@ export default function MasterPlanPage() {
                 style={{ background: "rgba(255,255,255,0.7)" }}
               />
               <button onClick={addIdea} className="btn-primary text-xs px-4">Add</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── CYCLES ────────────────────────────────────────────────────────────── */}
+      {tab === "cycles" && (
+        <div className="space-y-4">
+          {/* Tutoring cycle */}
+          <div className="card px-5 py-5">
+            <div className="flex items-center gap-2 mb-4">
+              <span className="text-lg">📚</span>
+              <h2 className="font-display font-bold italic text-xl" style={{ color: "var(--text-dark)" }}>Tutoring Year</h2>
+            </div>
+            <p className="text-xs mb-4 leading-relaxed" style={{ color: "var(--text-soft)" }}>
+              The tutoring calendar follows the academic year. Income peaks in exam season (Apr–Jun) and dips in summer (Jul–Aug). Plan pots and content batches around this rhythm.
+            </p>
+            <div className="grid grid-cols-12 gap-0.5 mb-3">
+              {[
+                { m: "Jan", phase: "term",   label: "Term 2" },
+                { m: "Feb", phase: "term",   label: "Term 2" },
+                { m: "Mar", phase: "term",   label: "Term 2" },
+                { m: "Apr", phase: "peak",   label: "Exam peak" },
+                { m: "May", phase: "peak",   label: "Exam peak" },
+                { m: "Jun", phase: "peak",   label: "Exam peak" },
+                { m: "Jul", phase: "summer", label: "Summer dip" },
+                { m: "Aug", phase: "summer", label: "Summer dip" },
+                { m: "Sep", phase: "new",    label: "New year" },
+                { m: "Oct", phase: "term",   label: "Term 1" },
+                { m: "Nov", phase: "term",   label: "Term 1" },
+                { m: "Dec", phase: "low",    label: "Xmas break" },
+              ].map(({ m, phase }) => {
+                const bg = phase === "peak" ? "var(--sage)" : phase === "summer" ? "var(--gold)" : phase === "new" ? "var(--lavender)" : phase === "low" ? "var(--rose-pale)" : "var(--sage-pale)";
+                const fg = phase === "peak" ? "white" : phase === "summer" ? "var(--text-dark)" : phase === "new" ? "white" : "var(--text-mid)";
+                return (
+                  <div key={m} className="flex flex-col items-center rounded-lg py-2 px-0.5" style={{ background: bg }}>
+                    <span className="text-[9px] font-semibold uppercase" style={{ color: fg }}>{m}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap gap-2 mt-2">
+              {[
+                { label: "Term (steady)", color: "var(--sage-pale)", text: "var(--text-mid)" },
+                { label: "Exam peak ↑", color: "var(--sage)", text: "white" },
+                { label: "Summer dip ↓", color: "var(--gold)", text: "var(--text-dark)" },
+                { label: "New term rush", color: "var(--lavender)", text: "white" },
+              ].map(l => (
+                <div key={l.label} className="flex items-center gap-1.5">
+                  <div className="w-3 h-3 rounded" style={{ background: l.color, border: l.color === "var(--sage-pale)" ? "1px solid rgba(143,173,160,0.4)" : "none" }} />
+                  <span className="text-xs" style={{ color: "var(--text-soft)" }}>{l.label}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 space-y-2">
+              {[
+                { period: "Jan–Mar", note: "Fill the calendar. Charge new-student rate. Collect testimonials." },
+                { period: "Apr–Jun", note: "Max hours — exam season is the highest-demand window. Consider group sessions." },
+                { period: "Jul–Aug", note: "Income dips. Summer Buffer covers costs. Batch content. Research and plan." },
+                { period: "Sep–Oct", note: "Relaunch. Update GBP. Text returning students. New students start. Rates reviewed." },
+                { period: "Nov–Dec", note: "Steady term. Pre-exam prep materials. 90-day review. Christmas break = planning time." },
+              ].map(r => (
+                <div key={r.period} className="flex gap-3 text-sm">
+                  <span className="font-semibold shrink-0 w-20" style={{ color: "var(--text-dark)" }}>{r.period}</span>
+                  <span style={{ color: "var(--text-mid)" }}>{r.note}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Birthday magazine cycle */}
+          <div className="card px-5 py-5" style={{ background: "rgba(237,232,245,0.5)", border: "1px solid rgba(200,184,224,0.4)" }}>
+            <div className="flex items-center gap-2 mb-4">
+              <span className="text-lg">📖</span>
+              <h2 className="font-display font-bold italic text-xl" style={{ color: "var(--text-dark)" }}>The 21 Issue — Annual Cycle</h2>
+            </div>
+            <p className="text-xs mb-4 leading-relaxed" style={{ color: "var(--text-soft)" }}>
+              A personal birthday magazine, published once a year. Plan 6 months ahead so it&apos;s ready for your birthday. £20/month into the Magazine pot covers print and design costs.
+            </p>
+            <div className="grid grid-cols-12 gap-0.5 mb-3">
+              {[
+                { m: "Jan", phase: "concept" },
+                { m: "Feb", phase: "concept" },
+                { m: "Mar", phase: "write"   },
+                { m: "Apr", phase: "write"   },
+                { m: "May", phase: "design"  },
+                { m: "Jun", phase: "print"   },
+                { m: "Jul", phase: "done"    },
+                { m: "Aug", phase: "done"    },
+                { m: "Sep", phase: "plan"    },
+                { m: "Oct", phase: "plan"    },
+                { m: "Nov", phase: "plan"    },
+                { m: "Dec", phase: "plan"    },
+              ].map(({ m, phase }) => {
+                const bg = phase === "concept" ? "var(--lavender-pale)" : phase === "write" ? "var(--lavender)" : phase === "design" ? "var(--rose)" : phase === "print" ? "var(--gold)" : phase === "done" ? "var(--sage)" : "var(--cream-dark)";
+                const fg = ["write","design","print","done"].includes(phase) ? "white" : "var(--text-mid)";
+                return (
+                  <div key={m} className="flex flex-col items-center rounded-lg py-2 px-0.5" style={{ background: bg }}>
+                    <span className="text-[9px] font-semibold uppercase" style={{ color: fg }}>{m}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap gap-2 mt-2">
+              {[
+                { label: "Concept", color: "var(--lavender-pale)", text: "var(--lavender)" },
+                { label: "Writing", color: "var(--lavender)", text: "white" },
+                { label: "Design", color: "var(--rose)", text: "white" },
+                { label: "Print & publish", color: "var(--gold)", text: "white" },
+                { label: "Published ✓", color: "var(--sage)", text: "white" },
+                { label: "Next year planning", color: "var(--cream-dark)", text: "var(--text-mid)" },
+              ].map(l => (
+                <div key={l.label} className="flex items-center gap-1.5">
+                  <div className="w-3 h-3 rounded" style={{ background: l.color }} />
+                  <span className="text-xs" style={{ color: "var(--text-soft)" }}>{l.label}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 space-y-2">
+              {[
+                { period: "Jan–Feb", note: "Theme, articles list and rough layout. What story does this year tell?" },
+                { period: "Mar–Apr", note: "Write all articles. Photos and memories gathered. First draft done." },
+                { period: "May", note: "Design — layout, fonts, images. Final proofread." },
+                { period: "Jun", note: "Send to print. Magazine pot should be at £120+ by now." },
+                { period: "Jul", note: "Published and shared 🎉 Magazine pot reset, next year saving begins." },
+                { period: "Sep–Dec", note: "Planning for next issue starts. Write down ideas, themes and moments as they happen." },
+              ].map(r => (
+                <div key={r.period} className="flex gap-3 text-sm">
+                  <span className="font-semibold shrink-0 w-20" style={{ color: "var(--text-dark)" }}>{r.period}</span>
+                  <span style={{ color: "var(--text-mid)" }}>{r.note}</span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
