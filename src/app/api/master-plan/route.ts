@@ -80,6 +80,23 @@ async function ensureTables() {
     note         TEXT,
     created_at   TIMESTAMP DEFAULT NOW()
   )`;
+  await sql`CREATE TABLE IF NOT EXISTS mp_monthly_milestones (
+    id         SERIAL PRIMARY KEY,
+    month      INTEGER NOT NULL,
+    year       INTEGER NOT NULL DEFAULT 2027,
+    title      TEXT,
+    notes      TEXT,
+    sort_order INTEGER DEFAULT 0,
+    UNIQUE(month, year)
+  )`;
+  await sql`CREATE TABLE IF NOT EXISTS mp_milestone_tasks (
+    id           SERIAL PRIMARY KEY,
+    milestone_id INTEGER REFERENCES mp_monthly_milestones(id) ON DELETE CASCADE,
+    text         TEXT NOT NULL,
+    done_when    TEXT,
+    completed    BOOLEAN DEFAULT FALSE,
+    sort_order   INTEGER DEFAULT 0
+  )`;
 }
 
 async function seedData() {
@@ -213,6 +230,132 @@ async function seedData() {
       await sql`INSERT INTO mp_open_items (text, sort_order) VALUES (${text}, ${sort_order})`;
     }
   }
+
+  const msCount = await sql`SELECT COUNT(*) FROM mp_monthly_milestones`;
+  if (Number(msCount[0].count) === 0) {
+    type MT = { text: string; done_when: string };
+    const months: Array<{ month: number; title: string; notes: string; tasks: MT[] }> = [
+      {
+        month: 1, title: "January 2027",
+        notes: "Launch month — systems on, GBP live, first deposits made",
+        tasks: [
+          { text: "Amazon Flex: 2-week review (10 Jan)", done_when: "Decided: continue at same pace, cut to 1 block, or stop" },
+          { text: "Google Business Profile live (17 Jan)", done_when: "Profile live with photos, services listed, first review requested" },
+          { text: "4+ active tutoring students confirmed", done_when: "4 students on a regular weekly schedule" },
+          { text: "All savings pots opened with first deposits", done_when: "Brooklyn £200, Summer Buffer £50, Magazine £20 saved" },
+        ],
+      },
+      {
+        month: 2, title: "February 2027",
+        notes: "Lock in Brooklyn, grow the tutoring calendar",
+        tasks: [
+          { text: "Brooklyn flight booked (by end of Feb)", done_when: "Return flight confirmed, paid and dates in the calendar" },
+          { text: "5+ tutoring hours confirmed per week", done_when: "5 or more hours booked for at least 3 weeks" },
+          { text: "Content: 2 posts per brand per week", done_when: "6+ TikToks posted across all 3 accounts" },
+        ],
+      },
+      {
+        month: 3, title: "March 2027",
+        notes: "Build the tutoring reputation before exam season",
+        tasks: [
+          { text: "5 testimonials collected from students", done_when: "5 testimonials live on GBP or saved in drive" },
+          { text: "Referral reward communicated to all students", done_when: "Message sent to every active student" },
+          { text: "Waiting list or enquiry form live", done_when: "Link or form live and shared on GBP" },
+          { text: "Brooklyn pot at £600", done_when: "£600 or more saved in Brooklyn pot" },
+        ],
+      },
+      {
+        month: 4, title: "April 2027",
+        notes: "90-day review, Brooklyn trip ✈️",
+        tasks: [
+          { text: "90-day review (4 Apr)", done_when: "Written review: income, pots hit, lessons, next 90-day goal set" },
+          { text: "Brooklyn trip completed", done_when: "Trip done and enjoyed" },
+          { text: "Review the Idea Vault", done_when: "Each idea decided: pursue now, park for later, or delete" },
+          { text: "Post-trip plan written", done_when: "Income, pots and next project updated for Q2" },
+        ],
+      },
+      {
+        month: 5, title: "May 2027",
+        notes: "Peak exam season — maximum tutoring hours",
+        tasks: [
+          { text: "8+ tutoring hours in at least 2 weeks", done_when: "8 or more paid hours confirmed for 2+ weeks" },
+          { text: "Raise rate for new student enquiries", done_when: "New rate applied to all new bookings" },
+          { text: "Content schedule 3 weeks ahead", done_when: "Batch filmed, 3+ weeks of posts scheduled" },
+        ],
+      },
+      {
+        month: 6, title: "June 2027",
+        notes: "End of tutoring year — plan the autumn intake",
+        tasks: [
+          { text: "2027/28 tutoring plan written", done_when: "Autumn dates set, returning students texted, new slots advertised" },
+          { text: "Half-year finance review done", done_when: "All pots reviewed and updated vs targets" },
+          { text: "Asia trip pot at £600+", done_when: "£600 or more saved toward Asia" },
+        ],
+      },
+      {
+        month: 7, title: "July 2027",
+        notes: "Summer — batch content, protect the pots",
+        tasks: [
+          { text: "4 weeks of content filmed (batch)", done_when: "16+ videos filmed and edited across brands" },
+          { text: "Summer Buffer covers any income gaps", done_when: "Main pots not dipped into during summer" },
+          { text: "Asia flights and visa researched", done_when: "Options shortlisted with rough prices noted" },
+        ],
+      },
+      {
+        month: 8, title: "August 2027",
+        notes: "Asia planning, September relaunch prep",
+        tasks: [
+          { text: "Asia rough itinerary written", done_when: "Approximate route, durations and visa types noted" },
+          { text: "September tutoring relaunch ready", done_when: "GBP updated, texts to returning students sent, new slots advertised" },
+          { text: "The 21 Issue vol 2 concept written", done_when: "Theme, articles list and rough layout saved" },
+        ],
+      },
+      {
+        month: 9, title: "September 2027",
+        notes: "Back to term — refill the tutoring calendar",
+        tasks: [
+          { text: "5+ students confirmed for autumn term", done_when: "5 students confirmed for September start" },
+          { text: "Content schedule resumed (3+2+2)", done_when: "Regular posting across all 3 brands resumed" },
+          { text: "Magazine pot at £180", done_when: "£180 or more in the Magazine pot" },
+        ],
+      },
+      {
+        month: 10, title: "October 2027",
+        notes: "Full calendar, finish Magazine pot, start investing",
+        tasks: [
+          { text: "Tutoring calendar full (8-10 hrs/week)", done_when: "8+ hours for at least 3 consecutive weeks" },
+          { text: "Magazine pot completed (£200)", done_when: "£200 or more in the Magazine pot" },
+          { text: "Investing account opened", done_when: "Platform chosen and first contribution made" },
+        ],
+      },
+      {
+        month: 11, title: "November 2027",
+        notes: "90-day review #3, pre-exam prep",
+        tasks: [
+          { text: "90-day review #3", done_when: "Review done and Q4 goals set" },
+          { text: "Revision resources ready for GCSE/A-Level students", done_when: "Notes, guides or revision materials prepared" },
+          { text: "Asia pot at £1,500+", done_when: "£1,500 or more saved toward Asia trip" },
+        ],
+      },
+      {
+        month: 12, title: "December 2027",
+        notes: "Year 1 complete — review everything and set 2028",
+        tasks: [
+          { text: "Year 1 review written", done_when: "Income, pots hit, goals reached and lessons learned — all written up" },
+          { text: "2028 priorities set in Master Plan", done_when: "Top priorities for 2028 saved in the Overview tab" },
+          { text: "Asia trip pot at £2,000+", done_when: "£2,000 or more saved toward Asia trip" },
+          { text: "The 21 Issue vol 2 in progress", done_when: "Articles being written for the second issue" },
+        ],
+      },
+    ];
+    for (const m of months) {
+      const [ms] = await sql`INSERT INTO mp_monthly_milestones (month, year, title, notes, sort_order) VALUES (${m.month}, 2027, ${m.title}, ${m.notes}, ${m.month}) RETURNING id`;
+      for (let i = 0; i < m.tasks.length; i++) {
+        const t = m.tasks[i];
+        await sql`INSERT INTO mp_milestone_tasks (milestone_id, text, done_when, sort_order) VALUES (${ms.id as number}, ${t.text}, ${t.done_when}, ${i + 1})`;
+      }
+    }
+  }
 }
 
 export async function GET() {
@@ -221,7 +364,7 @@ export async function GET() {
     await ensureTables();
     await seedData();
 
-    const [ovRows, priorities, timeline, pots, trips, rules, projRows, projectItems, openItems, ideas, deposits] =
+    const [ovRows, priorities, timeline, pots, trips, rules, projRows, projectItems, openItems, ideas, deposits, milestones, milestoneTasks] =
       await Promise.all([
         sql`SELECT * FROM mp_overview`,
         sql`SELECT * FROM mp_priorities ORDER BY sort_order ASC, id ASC`,
@@ -234,6 +377,8 @@ export async function GET() {
         sql`SELECT * FROM mp_open_items ORDER BY sort_order ASC, id ASC`,
         sql`SELECT * FROM mp_ideas ORDER BY created_at DESC`,
         sql`SELECT * FROM mp_pot_deposits ORDER BY deposit_date DESC, created_at DESC`,
+        sql`SELECT * FROM mp_monthly_milestones WHERE year = 2027 ORDER BY month ASC`,
+        sql`SELECT * FROM mp_milestone_tasks ORDER BY milestone_id ASC, sort_order ASC`,
       ]);
 
     const overview = Object.fromEntries(ovRows.map(r => [r.key, r.value]));
@@ -243,7 +388,7 @@ export async function GET() {
     const potsNorm = pots.map(p => ({ ...p, deadline: norm(p.deadline) }));
     const depositsNorm = deposits.map(d => ({ ...d, deposit_date: norm(d.deposit_date) }));
 
-    return NextResponse.json({ overview, priorities, timeline, pots: potsNorm, trips, rules, project, projectItems, openItems, ideas, deposits: depositsNorm });
+    return NextResponse.json({ overview, priorities, timeline, pots: potsNorm, trips, rules, project, projectItems, openItems, ideas, deposits: depositsNorm, milestones, milestoneTasks });
   } catch (e) {
     console.error("[master-plan GET]", e);
     return NextResponse.json({ error: String(e) }, { status: 500 });
@@ -395,6 +540,19 @@ export async function POST(req: Request) {
     }
     if (action === "delete_idea") {
       await sql`DELETE FROM mp_ideas WHERE id = ${body.id as number}`;
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "toggle_milestone_task") {
+      const [row] = await sql`UPDATE mp_milestone_tasks SET completed = ${body.completed as boolean} WHERE id = ${body.id as number} RETURNING *`;
+      return NextResponse.json({ item: row });
+    }
+    if (action === "add_milestone_task") {
+      const [row] = await sql`INSERT INTO mp_milestone_tasks (milestone_id, text, done_when, sort_order) VALUES (${body.milestoneId as number}, ${body.text as string}, ${(body.doneWhen as string) || null}, 99) RETURNING *`;
+      return NextResponse.json({ item: row });
+    }
+    if (action === "delete_milestone_task") {
+      await sql`DELETE FROM mp_milestone_tasks WHERE id = ${body.id as number}`;
       return NextResponse.json({ ok: true });
     }
 

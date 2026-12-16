@@ -6,27 +6,30 @@ import { differenceInDays, differenceInMonths, addMonths, parseISO, format } fro
 import { todayISO } from "@/lib/utils";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
-type Overview    = { mission?: string; income_note?: string };
-type Priority    = { id: number; text: string; sort_order: number };
-type TLEntry     = { id: number; label: string; subtitle: string | null; content: string | null; sort_order: number };
-type Pot         = { id: number; name: string; rule: string | null; target_amount: string | null; saved_amount: string; sort_order: number; monthly_target: string | null; deadline: string | null };
-type Deposit     = { id: number; pot_id: number; amount: string; deposit_date: string; note: string | null };
-type Trip        = { id: number; destination: string; period: string | null; budget_total: string | null; notes: string | null; sort_order: number };
-type Rule        = { id: number; category: string; rule_text: string; sort_order: number };
-type Project     = { id: number; title: string | null; start_date: string | null; end_date: string | null };
-type ProjectItem = { id: number; text: string; completed: boolean; sort_order: number };
-type OpenItem    = { id: number; text: string; completed: boolean; sort_order: number };
-type Idea        = { id: number; text: string; created_at: string };
+type Overview       = { mission?: string; income_note?: string };
+type Priority       = { id: number; text: string; sort_order: number };
+type TLEntry        = { id: number; label: string; subtitle: string | null; content: string | null; sort_order: number };
+type Pot            = { id: number; name: string; rule: string | null; target_amount: string | null; saved_amount: string; sort_order: number; monthly_target: string | null; deadline: string | null };
+type Deposit        = { id: number; pot_id: number; amount: string; deposit_date: string; note: string | null };
+type Trip           = { id: number; destination: string; period: string | null; budget_total: string | null; notes: string | null; sort_order: number };
+type Rule           = { id: number; category: string; rule_text: string; sort_order: number };
+type Project        = { id: number; title: string | null; start_date: string | null; end_date: string | null };
+type ProjectItem    = { id: number; text: string; completed: boolean; sort_order: number };
+type OpenItem       = { id: number; text: string; completed: boolean; sort_order: number };
+type Idea           = { id: number; text: string; created_at: string };
+type Milestone      = { id: number; month: number; year: number; title: string | null; notes: string | null };
+type MilestoneTask  = { id: number; milestone_id: number; text: string; done_when: string | null; completed: boolean; sort_order: number };
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const TABS = [
-  { key: "overview",  label: "Overview",      emoji: "✦"  },
-  { key: "timeline",  label: "10-Year Plan",  emoji: "🗺️" },
-  { key: "pots",      label: "Savings Pots",  emoji: "💰" },
-  { key: "trips",     label: "Trips",         emoji: "✈️" },
-  { key: "rules",     label: "Rules",         emoji: "📋" },
-  { key: "project",   label: "90-Day",        emoji: "⏱️" },
-  { key: "open",      label: "Open Items",    emoji: "📌" },
+  { key: "overview",   label: "Overview",      emoji: "✦"  },
+  { key: "timeline",   label: "10-Year Plan",  emoji: "🗺️" },
+  { key: "milestones", label: "Milestones",    emoji: "📅" },
+  { key: "pots",       label: "Savings Pots",  emoji: "💰" },
+  { key: "trips",      label: "Trips",         emoji: "✈️" },
+  { key: "rules",      label: "Rules",         emoji: "📋" },
+  { key: "project",    label: "90-Day",        emoji: "⏱️" },
+  { key: "open",       label: "Open Items",    emoji: "📌" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -76,16 +79,19 @@ export default function MasterPlanPage() {
   const [tab, setTab]           = useState<TabKey>("overview");
   const [loading, setLoading]   = useState(true);
 
-  const [overview,      setOverview]      = useState<Overview>({});
-  const [priorities,    setPriorities]    = useState<Priority[]>([]);
-  const [timeline,      setTimeline]      = useState<TLEntry[]>([]);
-  const [pots,          setPots]          = useState<Pot[]>([]);
-  const [trips,         setTrips]         = useState<Trip[]>([]);
-  const [rules,         setRules]         = useState<Rule[]>([]);
-  const [project,       setProject]       = useState<Project | null>(null);
-  const [projectItems,  setProjectItems]  = useState<ProjectItem[]>([]);
-  const [openItems,     setOpenItems]     = useState<OpenItem[]>([]);
-  const [ideas,         setIdeas]         = useState<Idea[]>([]);
+  const [overview,       setOverview]       = useState<Overview>({});
+  const [priorities,     setPriorities]     = useState<Priority[]>([]);
+  const [timeline,       setTimeline]       = useState<TLEntry[]>([]);
+  const [pots,           setPots]           = useState<Pot[]>([]);
+  const [trips,          setTrips]          = useState<Trip[]>([]);
+  const [rules,          setRules]          = useState<Rule[]>([]);
+  const [project,        setProject]        = useState<Project | null>(null);
+  const [projectItems,   setProjectItems]   = useState<ProjectItem[]>([]);
+  const [openItems,      setOpenItems]      = useState<OpenItem[]>([]);
+  const [ideas,          setIdeas]          = useState<Idea[]>([]);
+  const [milestones,     setMilestones]     = useState<Milestone[]>([]);
+  const [milestoneTasks, setMilestoneTasks] = useState<MilestoneTask[]>([]);
+  const [expandedMonths, setExpandedMonths] = useState<Set<number>>(new Set([1]));
 
   // ── editing state ──
   const [editMission,   setEditMission]   = useState(false);
@@ -151,6 +157,8 @@ export default function MasterPlanPage() {
       setOpenItems(data.openItems || []);
       setIdeas(data.ideas        || []);
       setDeposits(data.deposits  || []);
+      setMilestones(data.milestones || []);
+      setMilestoneTasks(data.milestoneTasks || []);
     } catch { /* silent */ }
     setLoading(false);
   }, []);
@@ -339,6 +347,18 @@ export default function MasterPlanPage() {
     setIdeas(i => i.filter(x => x.id !== id));
     await mp({ action: "delete_idea", id });
   };
+
+  // ── MILESTONES actions ──────────────────────────────────────────────────────
+  const toggleMilestoneTask = async (id: number, completed: boolean) => {
+    setMilestoneTasks(t => t.map(x => x.id === id ? { ...x, completed: !completed } : x));
+    await mp({ action: "toggle_milestone_task", id, completed: !completed });
+  };
+  const deleteMilestoneTask = async (id: number) => {
+    setMilestoneTasks(t => t.filter(x => x.id !== id));
+    await mp({ action: "delete_milestone_task", id });
+  };
+  const toggleExpandedMonth = (msId: number) =>
+    setExpandedMonths(s => { const n = new Set(s); n.has(msId) ? n.delete(msId) : n.add(msId); return n; });
 
   // ── Derived ─────────────────────────────────────────────────────────────────
   const ruleCategories = [...new Set(rules.map(r => r.category))];
@@ -627,6 +647,143 @@ export default function MasterPlanPage() {
             >
               <Plus size={15} /> Add timeline entry
             </button>
+          )}
+        </div>
+      )}
+
+      {/* ── MONTHLY MILESTONES ────────────────────────────────────────────────── */}
+      {tab === "milestones" && (
+        <div className="space-y-3">
+          <p className="text-xs px-1" style={{ color: "var(--text-soft)" }}>
+            Month-by-month targets for 2027. Check off tasks as you complete them. Expected pot balances are calculated from each pot&apos;s monthly target.
+          </p>
+          {milestones.map(ms => {
+            const tasks = milestoneTasks.filter(t => t.milestone_id === ms.id);
+            const done = tasks.filter(t => t.completed).length;
+            const isOpen = expandedMonths.has(ms.id);
+            const monthColors = [
+              "var(--sage)", "var(--lavender)", "var(--rose)", "var(--gold)",
+              "var(--sage)", "var(--lavender)", "var(--rose)", "var(--gold)",
+              "var(--sage)", "var(--lavender)", "var(--rose)", "var(--gold)",
+            ];
+            const accent = monthColors[(ms.month - 1) % monthColors.length];
+            const activePots = pots.filter(p => p.monthly_target && parseFloat(p.monthly_target) > 0);
+            return (
+              <div key={ms.id} className="card overflow-hidden" style={{ border: `1.5px solid ${accent}22` }}>
+                {/* Month header */}
+                <button
+                  onClick={() => toggleExpandedMonth(ms.id)}
+                  className="w-full px-5 py-4 flex items-center gap-3 text-left"
+                  style={{ background: "transparent" }}
+                >
+                  <div className="w-1 h-10 rounded-full flex-shrink-0" style={{ background: accent }} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-display font-bold italic text-lg" style={{ color: "var(--text-dark)" }}>
+                        {ms.title ?? `Month ${ms.month} 2027`}
+                      </span>
+                      {tasks.length > 0 && (
+                        <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ background: done === tasks.length ? "var(--sage-pale)" : accent + "18", color: done === tasks.length ? "var(--sage)" : accent }}>
+                          {done}/{tasks.length} done
+                        </span>
+                      )}
+                    </div>
+                    {ms.notes && !isOpen && (
+                      <p className="text-xs mt-0.5 truncate" style={{ color: "var(--text-soft)" }}>{ms.notes}</p>
+                    )}
+                  </div>
+                  <ChevronDown size={16} className="flex-shrink-0 transition-transform" style={{ color: "var(--text-soft)", transform: isOpen ? "rotate(180deg)" : "rotate(0deg)" }} />
+                </button>
+
+                {isOpen && (
+                  <div className="px-5 pb-4 space-y-3" style={{ borderTop: `1px solid ${accent}18` }}>
+                    {/* Notes */}
+                    {ms.notes && (
+                      <p className="text-sm pt-3 leading-relaxed" style={{ color: "var(--text-mid)" }}>{ms.notes}</p>
+                    )}
+
+                    {/* Task checklist */}
+                    <div className="space-y-2 pt-1">
+                      {tasks.map(task => (
+                        <div key={task.id} className="group">
+                          <div
+                            className="flex items-start gap-3 px-3 py-2.5 rounded-xl"
+                            style={{ background: task.completed ? "var(--sage-pale)" : "rgba(250,246,240,0.7)" }}
+                          >
+                            <input
+                              type="checkbox"
+                              className="checkbox-fairy shrink-0 mt-0.5"
+                              checked={task.completed}
+                              onChange={() => toggleMilestoneTask(task.id, task.completed)}
+                            />
+                            <div className="flex-1 min-w-0">
+                              <span
+                                className="text-sm leading-snug"
+                                style={{
+                                  color: task.completed ? "var(--text-soft)" : "var(--text-dark)",
+                                  textDecoration: task.completed ? "line-through" : "none",
+                                }}
+                              >
+                                {task.text}
+                              </span>
+                              {task.done_when && (
+                                <p className="text-xs mt-0.5 leading-snug" style={{ color: "var(--text-soft)" }}>
+                                  ✓ {task.done_when}
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              onClick={() => deleteMilestoneTask(task.id)}
+                              className="opacity-0 group-hover:opacity-50 hover:!opacity-100 transition-opacity mt-0.5 shrink-0"
+                            >
+                              <X size={12} style={{ color: "var(--text-soft)" }} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Expected pot balances */}
+                    {activePots.length > 0 && (
+                      <div className="pt-2" style={{ borderTop: `1px solid ${accent}15` }}>
+                        <p className="text-[10px] uppercase tracking-widest font-semibold mb-2" style={{ color: "var(--text-soft)" }}>
+                          Expected pot balances · end of {ms.title?.split(" ")[0]}
+                        </p>
+                        <div className="flex gap-2 flex-wrap">
+                          {activePots.map(pot => {
+                            const monthly = parseFloat(pot.monthly_target!);
+                            const expected = monthly * ms.month;
+                            const target = pot.target_amount ? parseFloat(pot.target_amount) : null;
+                            const hit = target !== null && expected >= target;
+                            return (
+                              <div
+                                key={pot.id}
+                                className="flex flex-col px-2.5 py-1.5 rounded-xl"
+                                style={{
+                                  background: hit ? "rgba(143,173,160,0.15)" : "rgba(212,168,83,0.08)",
+                                  border: `1px solid ${hit ? "rgba(143,173,160,0.3)" : "rgba(212,168,83,0.2)"}`,
+                                }}
+                              >
+                                <span className="text-[10px]" style={{ color: "var(--text-soft)" }}>{pot.name}</span>
+                                <span className="text-xs font-semibold" style={{ color: hit ? "var(--sage)" : "var(--gold)" }}>
+                                  £{expected.toFixed(0)}{hit ? " ✓" : target ? ` / £${target.toFixed(0)}` : ""}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {milestones.length === 0 && (
+            <div className="card px-5 py-10 text-center">
+              <p className="text-3xl mb-2">📅</p>
+              <p className="text-sm" style={{ color: "var(--text-soft)" }}>Monthly milestones loading…</p>
+            </div>
           )}
         </div>
       )}
