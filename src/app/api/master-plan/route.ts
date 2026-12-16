@@ -80,6 +80,8 @@ async function ensureTables() {
     note         TEXT,
     created_at   TIMESTAMP DEFAULT NOW()
   )`;
+  await sql`ALTER TABLE mp_project_items ADD COLUMN IF NOT EXISTS due_date DATE`;
+  await sql`ALTER TABLE mp_open_items ADD COLUMN IF NOT EXISTS due_date DATE`;
   await sql`CREATE TABLE IF NOT EXISTS mp_monthly_milestones (
     id         SERIAL PRIMARY KEY,
     month      INTEGER NOT NULL,
@@ -229,6 +231,21 @@ async function seedData() {
     ] as [string, number][]) {
       await sql`INSERT INTO mp_open_items (text, sort_order) VALUES (${text}, ${sort_order})`;
     }
+  }
+
+  // Set due dates on specific project checklist items
+  await sql`UPDATE mp_project_items SET due_date = '2027-01-17' WHERE text = 'Google Business Profile live' AND due_date IS NULL`;
+  const flexRow = await sql`SELECT id FROM mp_project_items WHERE text ILIKE '%Amazon Flex%review%'`;
+  if (flexRow.length === 0) {
+    await sql`INSERT INTO mp_project_items (text, due_date, sort_order) VALUES ('Amazon Flex: 2-week review', '2027-01-10', 0)`;
+  } else {
+    await sql`UPDATE mp_project_items SET due_date = '2027-01-10' WHERE text ILIKE '%Amazon Flex%review%' AND due_date IS NULL`;
+  }
+  // Set due date on open item for Brooklyn flight
+  await sql`UPDATE mp_open_items SET due_date = '2027-02-28' WHERE text ILIKE '%Brooklyn%' AND text ILIKE '%date%' AND due_date IS NULL`;
+  const brooklynFlight = await sql`SELECT id FROM mp_open_items WHERE text ILIKE '%Brooklyn%flight%'`;
+  if (brooklynFlight.length === 0) {
+    await sql`INSERT INTO mp_open_items (text, due_date, sort_order) VALUES ('Book Brooklyn flight', '2027-02-28', 1)`;
   }
 
   const msCount = await sql`SELECT COUNT(*) FROM mp_monthly_milestones`;
@@ -388,7 +405,10 @@ export async function GET() {
     const potsNorm = pots.map(p => ({ ...p, deadline: norm(p.deadline) }));
     const depositsNorm = deposits.map(d => ({ ...d, deposit_date: norm(d.deposit_date) }));
 
-    return NextResponse.json({ overview, priorities, timeline, pots: potsNorm, trips, rules, project, projectItems, openItems, ideas, deposits: depositsNorm, milestones, milestoneTasks });
+    const projectItemsNorm = projectItems.map(p => ({ ...p, due_date: norm(p.due_date) }));
+    const openItemsNorm    = openItems.map(o => ({ ...o, due_date: norm(o.due_date) }));
+
+    return NextResponse.json({ overview, priorities, timeline, pots: potsNorm, trips, rules, project, projectItems: projectItemsNorm, openItems: openItemsNorm, ideas, deposits: depositsNorm, milestones, milestoneTasks });
   } catch (e) {
     console.error("[master-plan GET]", e);
     return NextResponse.json({ error: String(e) }, { status: 500 });

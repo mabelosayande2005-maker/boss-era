@@ -14,8 +14,8 @@ type Deposit        = { id: number; pot_id: number; amount: string; deposit_date
 type Trip           = { id: number; destination: string; period: string | null; budget_total: string | null; notes: string | null; sort_order: number };
 type Rule           = { id: number; category: string; rule_text: string; sort_order: number };
 type Project        = { id: number; title: string | null; start_date: string | null; end_date: string | null };
-type ProjectItem    = { id: number; text: string; completed: boolean; sort_order: number };
-type OpenItem       = { id: number; text: string; completed: boolean; sort_order: number };
+type ProjectItem    = { id: number; text: string; completed: boolean; sort_order: number; due_date: string | null };
+type OpenItem       = { id: number; text: string; completed: boolean; sort_order: number; due_date: string | null };
 type Idea           = { id: number; text: string; created_at: string };
 type Milestone      = { id: number; month: number; year: number; title: string | null; notes: string | null };
 type MilestoneTask  = { id: number; milestone_id: number; text: string; done_when: string | null; completed: boolean; sort_order: number };
@@ -1234,25 +1234,32 @@ export default function MasterPlanPage() {
                 <h3 className="font-display font-bold italic text-lg mb-3" style={{ color: "var(--text-dark)" }}>Checklist</h3>
                 <div className="space-y-2">
                   {projectItems.map(item => (
-                    <div key={item.id} className="flex items-center gap-3 group px-2 py-2 rounded-xl" style={{ background: item.completed ? "var(--sage-pale)" : "transparent" }}>
+                    <div key={item.id} className="flex items-start gap-3 group px-2 py-2 rounded-xl" style={{ background: item.completed ? "var(--sage-pale)" : "transparent" }}>
                       <input
                         type="checkbox"
-                        className="checkbox-fairy shrink-0"
+                        className="checkbox-fairy shrink-0 mt-0.5"
                         checked={item.completed}
                         onChange={() => togglePI(item.id, item.completed)}
                       />
-                      <span
-                        className="flex-1 text-sm"
-                        style={{
-                          color: item.completed ? "var(--text-soft)" : "var(--text-dark)",
-                          textDecoration: item.completed ? "line-through" : "none",
-                        }}
-                      >
-                        {item.text}
-                      </span>
+                      <div className="flex-1 min-w-0">
+                        <span
+                          className="text-sm"
+                          style={{
+                            color: item.completed ? "var(--text-soft)" : "var(--text-dark)",
+                            textDecoration: item.completed ? "line-through" : "none",
+                          }}
+                        >
+                          {item.text}
+                        </span>
+                        {item.due_date && (
+                          <div className="mt-0.5">
+                            <CountdownBadge date={item.due_date} label={item.due_date < "2027-01-15" ? "review" : "deadline"} />
+                          </div>
+                        )}
+                      </div>
                       <button
                         onClick={() => deletePI(item.id)}
-                        className="opacity-0 group-hover:opacity-50 hover:!opacity-100 transition-opacity"
+                        className="opacity-0 group-hover:opacity-50 hover:!opacity-100 transition-opacity mt-0.5"
                       >
                         <X size={13} style={{ color: "var(--text-soft)" }} />
                       </button>
@@ -1306,16 +1313,23 @@ export default function MasterPlanPage() {
                       <button onClick={() => saveOI(item.id)} className="w-7 h-7 flex items-center justify-center rounded-xl" style={{ background: "var(--sage)", color: "white" }}><Check size={12} /></button>
                     </div>
                   ) : (
-                    <span
-                      className="flex-1 text-sm leading-snug cursor-pointer hover:opacity-70 transition-opacity mt-0.5"
-                      style={{
-                        color: item.completed ? "var(--text-soft)" : "var(--text-dark)",
-                        textDecoration: item.completed ? "line-through" : "none",
-                      }}
-                      onClick={() => { setEditingOIId(item.id); setOiDraft(item.text); }}
-                    >
-                      {item.text}
-                    </span>
+                    <div className="flex-1 min-w-0">
+                      <span
+                        className="text-sm leading-snug cursor-pointer hover:opacity-70 transition-opacity"
+                        style={{
+                          color: item.completed ? "var(--text-soft)" : "var(--text-dark)",
+                          textDecoration: item.completed ? "line-through" : "none",
+                        }}
+                        onClick={() => { setEditingOIId(item.id); setOiDraft(item.text); }}
+                      >
+                        {item.text}
+                      </span>
+                      {item.due_date && (
+                        <div className="mt-0.5">
+                          <CountdownBadge date={item.due_date} label="deadline" />
+                        </div>
+                      )}
+                    </div>
                   )}
                   <button
                     onClick={() => deleteOI(item.id)}
@@ -1347,8 +1361,15 @@ export default function MasterPlanPage() {
             <div className="flex items-center gap-2 mb-4">
               <span className="text-lg">💡</span>
               <h2 className="font-display font-bold italic text-xl" style={{ color: "var(--text-dark)" }}>Idea Vault</h2>
-              <span className="text-xs ml-auto" style={{ color: "var(--text-soft)" }}>park ideas here, revisit in 90 days</span>
+              <div className="ml-auto">
+                <CountdownBadge date={project?.end_date ?? null} label="vault review" />
+              </div>
             </div>
+            {project?.end_date && (
+              <p className="text-xs mb-3 leading-snug" style={{ color: "var(--text-soft)" }}>
+                Review every idea on <strong style={{ color: "var(--lavender)" }}>{safeDate(project.end_date)}</strong> (90-day review) — pursue, park for later, or delete.
+              </p>
+            )}
             <div className="space-y-2">
               {ideas.map(idea => (
                 <div key={idea.id} className="flex items-start gap-3 group px-3 py-2.5 rounded-xl" style={{ background: "rgba(255,255,255,0.6)", border: "1px solid rgba(200,184,224,0.2)" }}>
