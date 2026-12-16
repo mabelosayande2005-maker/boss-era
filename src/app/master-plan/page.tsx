@@ -2,13 +2,15 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Plus, X, Pencil, Check, ChevronDown, ChevronUp } from "lucide-react";
-import { differenceInDays, parseISO, format } from "date-fns";
+import { differenceInDays, differenceInMonths, addMonths, parseISO, format } from "date-fns";
+import { todayISO } from "@/lib/utils";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 type Overview    = { mission?: string; income_note?: string };
 type Priority    = { id: number; text: string; sort_order: number };
 type TLEntry     = { id: number; label: string; subtitle: string | null; content: string | null; sort_order: number };
-type Pot         = { id: number; name: string; rule: string | null; target_amount: string | null; saved_amount: string; sort_order: number };
+type Pot         = { id: number; name: string; rule: string | null; target_amount: string | null; saved_amount: string; sort_order: number; monthly_target: string | null; deadline: string | null };
+type Deposit     = { id: number; pot_id: number; amount: string; deposit_date: string; note: string | null };
 type Trip        = { id: number; destination: string; period: string | null; budget_total: string | null; notes: string | null; sort_order: number };
 type Rule        = { id: number; category: string; rule_text: string; sort_order: number };
 type Project     = { id: number; title: string | null; start_date: string | null; end_date: string | null };
@@ -101,11 +103,15 @@ export default function MasterPlanPage() {
   const [newTL,         setNewTL]         = useState({ label: "", subtitle: "", content: "" });
 
   const [editingPotId,  setEditingPotId]  = useState<number | null>(null);
-  const [potDraft,      setPotDraft]      = useState({ name: "", rule: "", target_amount: "", saved_amount: "" });
+  const [potDraft,      setPotDraft]      = useState({ name: "", rule: "", target_amount: "", saved_amount: "", monthly_target: "", deadline: "" });
   const [addingPot,     setAddingPot]     = useState(false);
-  const [newPot,        setNewPot]        = useState({ name: "", rule: "", target_amount: "" });
+  const [newPot,        setNewPot]        = useState({ name: "", rule: "", target_amount: "", monthly_target: "" });
   const [editSavedId,   setEditSavedId]   = useState<number | null>(null);
   const [savedDraft,    setSavedDraft]    = useState("");
+  const [deposits,      setDeposits]      = useState<Deposit[]>([]);
+  const [loggingDepId,  setLoggingDepId]  = useState<number | null>(null);
+  const [depDraft,      setDepDraft]      = useState({ amount: "", date: "", note: "" });
+  const [showDepHist,   setShowDepHist]   = useState<Set<number>>(new Set());
 
   const [editingTripId, setEditingTripId] = useState<number | null>(null);
   const [tripDraft,     setTripDraft]     = useState({ destination: "", period: "", budget_total: "", notes: "" });
@@ -144,6 +150,7 @@ export default function MasterPlanPage() {
       setProjectItems(data.projectItems || []);
       setOpenItems(data.openItems || []);
       setIdeas(data.ideas        || []);
+      setDeposits(data.deposits  || []);
     } catch { /* silent */ }
     setLoading(false);
   }, []);
@@ -200,15 +207,15 @@ export default function MasterPlanPage() {
 
   // ── POTS actions ────────────────────────────────────────────────────────────
   const savePot = async (id: number) => {
-    const data = await mp({ action: "update_pot", id, name: potDraft.name, rule: potDraft.rule, targetAmount: parseFloat(potDraft.target_amount) || null, savedAmount: parseFloat(potDraft.saved_amount) || 0 });
+    const data = await mp({ action: "update_pot", id, name: potDraft.name, rule: potDraft.rule, targetAmount: parseFloat(potDraft.target_amount) || null, savedAmount: parseFloat(potDraft.saved_amount) || 0, monthlyTarget: parseFloat(potDraft.monthly_target) || null, deadline: potDraft.deadline || null });
     if (data.pot) setPots(p => p.map(x => x.id === id ? data.pot : x));
     setEditingPotId(null);
   };
   const addPot = async () => {
     if (!newPot.name.trim()) return;
-    const data = await mp({ action: "add_pot", name: newPot.name, rule: newPot.rule, targetAmount: parseFloat(newPot.target_amount) || null });
+    const data = await mp({ action: "add_pot", name: newPot.name, rule: newPot.rule, targetAmount: parseFloat(newPot.target_amount) || null, monthlyTarget: parseFloat(newPot.monthly_target) || null });
     if (data.pot) setPots(p => [...p, data.pot]);
-    setNewPot({ name: "", rule: "", target_amount: "" });
+    setNewPot({ name: "", rule: "", target_amount: "", monthly_target: "" });
     setAddingPot(false);
   };
   const saveSaved = async (id: number) => {
@@ -220,6 +227,21 @@ export default function MasterPlanPage() {
   const deletePot = async (id: number) => {
     setPots(p => p.filter(x => x.id !== id));
     await mp({ action: "delete_pot", id });
+  };
+  const logDeposit = async (potId: number) => {
+    const amount = parseFloat(depDraft.amount);
+    if (!amount || amount <= 0) return;
+    const data = await mp({ action: "log_deposit", potId, amount, depositDate: depDraft.date || todayISO(), note: depDraft.note || null });
+    if (data.deposit) setDeposits(d => [data.deposit, ...d]);
+    if (data.pot) setPots(p => p.map(x => x.id === potId ? data.pot : x));
+    setDepDraft({ amount: "", date: "", note: "" });
+    setLoggingDepId(null);
+  };
+  const deleteDeposit = async (depositId: number) => {
+    const dep = deposits.find(d => d.id === depositId);
+    setDeposits(d => d.filter(x => x.id !== depositId));
+    const data = await mp({ action: "delete_deposit", id: depositId });
+    if (data.pot && dep) setPots(p => p.map(x => x.id === dep.pot_id ? data.pot : x));
   };
 
   // ── TRIPS actions ───────────────────────────────────────────────────────────
@@ -321,6 +343,8 @@ export default function MasterPlanPage() {
   // ── Derived ─────────────────────────────────────────────────────────────────
   const ruleCategories = [...new Set(rules.map(r => r.category))];
   const doneItems = projectItems.filter(i => i.completed).length;
+  const POT_START = new Date(2027, 0, 1);
+  const mElapsed = Math.max(0, differenceInMonths(new Date(), POT_START));
 
   if (loading) return (
     <div className="card px-5 py-10 text-center">
@@ -611,29 +635,65 @@ export default function MasterPlanPage() {
       {tab === "pots" && (
         <div className="space-y-3">
           <p className="text-xs px-1" style={{ color: "var(--text-soft)" }}>
-            Order: Tax first, then Emergency Fund, Brooklyn, then the rest in small fixed amounts.
+            Order: Tax first → Emergency Fund → Brooklyn → then the rest. Tap the saved amount to set a balance, or use Log deposit to track individual deposits. £/month badges show the monthly target.
           </p>
           {pots.map(pot => {
-            const target = pot.target_amount ? parseFloat(pot.target_amount) : null;
-            const saved  = parseFloat(pot.saved_amount) || 0;
-            const pct    = target && target > 0 ? Math.min(100, Math.round((saved / target) * 100)) : null;
-            const done   = pct !== null && pct >= 100;
-            const isEditing = editingPotId === pot.id;
+            const target     = pot.target_amount  ? parseFloat(pot.target_amount)  : null;
+            const saved      = parseFloat(pot.saved_amount) || 0;
+            const monthly    = pot.monthly_target ? parseFloat(pot.monthly_target) : null;
+            const pct        = target && target > 0 ? Math.min(100, Math.round((saved / target) * 100)) : null;
+            const done       = pct !== null && pct >= 100;
+            const isEditing  = editingPotId === pot.id;
             const isSavedEdit = editSavedId === pot.id;
+            const isLogging  = loggingDepId === pot.id;
+            const potDeps    = deposits.filter(d => d.pot_id === pot.id);
+            const showHist   = showDepHist.has(pot.id);
+
+            // On-track status
+            let onTrack: "ahead" | "close" | "behind" | "not_started" | null = null;
+            if (monthly) {
+              if (mElapsed === 0) { onTrack = "not_started"; }
+              else {
+                const exp = monthly * mElapsed;
+                onTrack = saved >= exp ? "ahead" : saved >= exp * 0.7 ? "close" : "behind";
+              }
+            }
+
+            // Monthly projection (for pots with deadline)
+            const projection: { month: string; amount: number; isDeadline: boolean }[] = [];
+            if (monthly && pot.deadline) {
+              try {
+                const dl = parseISO(pot.deadline);
+                let d = new Date(POT_START); let i = 1;
+                while (d <= dl && i <= 24) {
+                  projection.push({ month: format(d, "MMM"), amount: monthly * i, isDeadline: format(d, "yyyy-MM") === format(dl, "yyyy-MM") });
+                  d = addMonths(d, 1); i++;
+                }
+              } catch { /* skip */ }
+            }
+
             return (
               <div key={pot.id} className="card px-5 py-4" style={{ border: done ? "1.5px solid rgba(143,173,160,0.5)" : "1px solid rgba(255,255,255,0.9)" }}>
                 {isEditing ? (
                   <div className="space-y-2">
                     <input autoFocus className="input-fairy w-full text-sm font-semibold" placeholder="Pot name" value={potDraft.name} onChange={e => setPotDraft(d => ({ ...d, name: e.target.value }))} />
-                    <textarea className="input-fairy w-full text-sm resize-none" rows={3} placeholder="Rule…" value={potDraft.rule} onChange={e => setPotDraft(d => ({ ...d, rule: e.target.value }))} />
-                    <div className="flex gap-2">
-                      <div className="flex-1">
+                    <textarea className="input-fairy w-full text-sm resize-none" rows={2} placeholder="Rule…" value={potDraft.rule} onChange={e => setPotDraft(d => ({ ...d, rule: e.target.value }))} />
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
                         <label className="text-xs mb-1 block" style={{ color: "var(--text-soft)" }}>Target (£)</label>
-                        <input className="input-fairy w-full text-sm" type="number" placeholder="Leave blank if no target" value={potDraft.target_amount} onChange={e => setPotDraft(d => ({ ...d, target_amount: e.target.value }))} />
+                        <input className="input-fairy w-full text-sm" type="number" placeholder="Blank = no target" value={potDraft.target_amount} onChange={e => setPotDraft(d => ({ ...d, target_amount: e.target.value }))} />
                       </div>
-                      <div className="flex-1">
+                      <div>
                         <label className="text-xs mb-1 block" style={{ color: "var(--text-soft)" }}>Saved (£)</label>
                         <input className="input-fairy w-full text-sm" type="number" placeholder="0" value={potDraft.saved_amount} onChange={e => setPotDraft(d => ({ ...d, saved_amount: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="text-xs mb-1 block" style={{ color: "var(--text-soft)" }}>Monthly target (£)</label>
+                        <input className="input-fairy w-full text-sm" type="number" placeholder="e.g. 200" value={potDraft.monthly_target} onChange={e => setPotDraft(d => ({ ...d, monthly_target: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="text-xs mb-1 block" style={{ color: "var(--text-soft)" }}>Deadline</label>
+                        <input className="input-fairy w-full text-sm" type="date" value={potDraft.deadline} onChange={e => setPotDraft(d => ({ ...d, deadline: e.target.value }))} />
                       </div>
                     </div>
                     <div className="flex gap-2 justify-between">
@@ -646,59 +706,101 @@ export default function MasterPlanPage() {
                   </div>
                 ) : (
                   <>
-                    <div className="flex items-start gap-3">
+                    {/* Name + badges */}
+                    <div className="flex items-start gap-2">
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-medium text-sm" style={{ color: "var(--text-dark)" }}>{pot.name}</span>
+                          {monthly && <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ background: "rgba(212,168,83,0.15)", color: "var(--gold)" }}>£{monthly}/mo</span>}
                           {done && <span className="text-xs px-2 py-0.5 rounded-full" style={{ background: "var(--sage-pale)", color: "var(--sage)" }}>✓ Done</span>}
+                          {!done && onTrack === "not_started" && <span className="text-xs px-2 py-0.5 rounded-full" style={{ background: "var(--cream-dark)", color: "var(--text-soft)" }}>Starts Jan</span>}
+                          {!done && onTrack === "ahead"       && <span className="text-xs px-2 py-0.5 rounded-full" style={{ background: "var(--sage-pale)", color: "var(--sage)" }}>✓ On track</span>}
+                          {!done && onTrack === "close"       && <span className="text-xs px-2 py-0.5 rounded-full" style={{ background: "rgba(212,168,83,0.15)", color: "var(--gold)" }}>Nearly there</span>}
+                          {!done && onTrack === "behind"      && <span className="text-xs px-2 py-0.5 rounded-full" style={{ background: "var(--rose-pale)", color: "var(--rose)" }}>Behind</span>}
                         </div>
                         {pot.rule && <p className="text-xs mt-1 leading-snug" style={{ color: "var(--text-soft)" }}>{pot.rule}</p>}
                       </div>
                       <button
-                        onClick={() => { setEditingPotId(pot.id); setPotDraft({ name: pot.name, rule: pot.rule || "", target_amount: pot.target_amount || "", saved_amount: pot.saved_amount || "0" }); }}
+                        onClick={() => { setEditingPotId(pot.id); setPotDraft({ name: pot.name, rule: pot.rule || "", target_amount: pot.target_amount || "", saved_amount: pot.saved_amount || "0", monthly_target: pot.monthly_target || "", deadline: pot.deadline || "" }); }}
                         className="w-7 h-7 flex items-center justify-center rounded-full hover:opacity-70 transition-opacity shrink-0"
                         style={{ background: "var(--cream-dark)", color: "var(--text-soft)" }}
                       >
                         <Pencil size={12} />
                       </button>
                     </div>
+
+                    {/* Saved + progress */}
                     <div className="flex items-center gap-3 mt-3">
                       {isSavedEdit ? (
                         <div className="flex gap-2 flex-1">
-                          <input
-                            autoFocus
-                            type="number"
-                            className="input-fairy flex-1 text-sm"
-                            value={savedDraft}
-                            onChange={e => setSavedDraft(e.target.value)}
-                            onKeyDown={e => { if (e.key === "Enter") saveSaved(pot.id); if (e.key === "Escape") setEditSavedId(null); }}
-                            style={{ background: "rgba(255,255,255,0.8)" }}
-                          />
+                          <input autoFocus type="number" className="input-fairy flex-1 text-sm" value={savedDraft} onChange={e => setSavedDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter") saveSaved(pot.id); if (e.key === "Escape") setEditSavedId(null); }} style={{ background: "rgba(255,255,255,0.8)" }} />
                           <button onClick={() => saveSaved(pot.id)} className="w-8 h-8 flex items-center justify-center rounded-xl" style={{ background: "var(--sage)", color: "white" }}><Check size={14} /></button>
                         </div>
                       ) : (
-                        <button
-                          onClick={() => { setEditSavedId(pot.id); setSavedDraft(pot.saved_amount || "0"); }}
-                          className="text-sm font-semibold hover:opacity-70 transition-opacity"
-                          style={{ color: done ? "var(--sage)" : "var(--text-dark)" }}
-                          title="Tap to update"
-                        >
+                        <button onClick={() => { setEditSavedId(pot.id); setSavedDraft(pot.saved_amount || "0"); }} className="text-sm font-semibold hover:opacity-70 transition-opacity" style={{ color: done ? "var(--sage)" : "var(--text-dark)" }} title="Tap to set balance">
                           {fmtGBP(pot.saved_amount) ?? "£0"}
                         </button>
                       )}
-                      {target && (
-                        <span className="text-xs" style={{ color: "var(--text-soft)" }}>of {fmtGBP(pot.target_amount)}</span>
-                      )}
-                      {pct !== null && (
-                        <span className="text-xs font-medium ml-auto" style={{ color: done ? "var(--sage)" : "var(--text-mid)" }}>{pct}%</span>
-                      )}
+                      {target && <span className="text-xs" style={{ color: "var(--text-soft)" }}>of {fmtGBP(pot.target_amount)}</span>}
+                      {pct !== null && <span className="text-xs font-medium ml-auto" style={{ color: done ? "var(--sage)" : "var(--text-mid)" }}>{pct}%</span>}
                     </div>
                     {pct !== null && (
-                      <div className="progress-track mt-2" style={{ height: "6px" }}>
-                        <div
-                          className="progress-fill transition-all duration-300"
-                          style={{ width: `${pct}%`, background: done ? "var(--sage)" : "var(--gold)" }}
-                        />
+                      <div className="progress-track mt-2" style={{ height: "5px" }}>
+                        <div className="progress-fill transition-all duration-300" style={{ width: `${pct}%`, background: done ? "var(--sage)" : "var(--gold)" }} />
+                      </div>
+                    )}
+
+                    {/* Monthly projection strip */}
+                    {projection.length > 0 && (
+                      <div className="mt-3 flex gap-1 overflow-x-auto pb-0.5" style={{ scrollbarWidth: "none" }}>
+                        {projection.map((p, i) => (
+                          <div key={i} className="shrink-0 flex flex-col items-center px-2 py-1 rounded-lg" style={{ background: p.isDeadline ? "rgba(143,173,160,0.2)" : "var(--cream-dark)", border: p.isDeadline ? "1px solid rgba(143,173,160,0.4)" : "1px solid transparent" }}>
+                            <span className="text-[9px] uppercase tracking-wide" style={{ color: "var(--text-soft)" }}>{p.month}</span>
+                            <span className="text-xs font-semibold" style={{ color: p.isDeadline ? "var(--sage)" : "var(--text-mid)" }}>£{p.amount}</span>
+                            {p.isDeadline && <span className="text-[8px]" style={{ color: "var(--sage)" }}>target</span>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Deadline countdown */}
+                    {pot.deadline && <div className="mt-2"><CountdownBadge date={pot.deadline} label="deadline" /></div>}
+
+                    {/* Deposit row */}
+                    <div className="mt-3 flex items-center gap-2 flex-wrap">
+                      {isLogging ? (
+                        <>
+                          <input autoFocus type="number" className="input-fairy text-sm" style={{ width: "76px" }} placeholder="£" value={depDraft.amount} onChange={e => setDepDraft(d => ({ ...d, amount: e.target.value }))} onKeyDown={e => { if (e.key === "Enter") logDeposit(pot.id); if (e.key === "Escape") setLoggingDepId(null); }} />
+                          <input type="date" className="input-fairy text-sm" style={{ width: "138px" }} value={depDraft.date || todayISO()} onChange={e => setDepDraft(d => ({ ...d, date: e.target.value }))} />
+                          <input className="input-fairy text-sm flex-1" style={{ minWidth: "80px" }} placeholder="Note (optional)" value={depDraft.note} onChange={e => setDepDraft(d => ({ ...d, note: e.target.value }))} />
+                          <button onClick={() => logDeposit(pot.id)} className="text-xs px-3 py-1.5 rounded-xl font-medium" style={{ background: "var(--sage)", color: "white" }}>Log</button>
+                          <button onClick={() => setLoggingDepId(null)} className="text-xs px-2 py-1.5 rounded-xl" style={{ background: "var(--cream-dark)", color: "var(--text-soft)" }}>✕</button>
+                        </>
+                      ) : (
+                        <button onClick={() => { setLoggingDepId(pot.id); setDepDraft({ amount: "", date: todayISO(), note: "" }); }} className="text-xs px-3 py-1.5 rounded-xl flex items-center gap-1.5 hover:opacity-70 transition-opacity" style={{ background: "var(--sage-pale)", color: "var(--sage)" }}>
+                          <Plus size={11} /> Log deposit
+                        </button>
+                      )}
+                      {potDeps.length > 0 && !isLogging && (
+                        <button onClick={() => setShowDepHist(s => { const n = new Set(s); n.has(pot.id) ? n.delete(pot.id) : n.add(pot.id); return n; })} className="text-xs ml-auto hover:opacity-70 transition-opacity" style={{ color: "var(--text-soft)" }}>
+                          {potDeps.length} deposit{potDeps.length !== 1 ? "s" : ""} {showHist ? "▲" : "▼"}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Deposit history */}
+                    {showHist && potDeps.length > 0 && (
+                      <div className="mt-2 space-y-0.5 pt-2" style={{ borderTop: "1px solid rgba(200,184,224,0.2)" }}>
+                        {potDeps.map(dep => (
+                          <div key={dep.id} className="flex items-center gap-2 group text-xs py-0.5 px-1">
+                            <span style={{ color: "var(--text-soft)" }}>{safeDate(dep.deposit_date)}</span>
+                            <span className="font-semibold" style={{ color: "var(--sage)" }}>+£{parseFloat(dep.amount).toFixed(0)}</span>
+                            {dep.note && <span style={{ color: "var(--text-soft)" }}>· {dep.note}</span>}
+                            <button onClick={() => deleteDeposit(dep.id)} className="ml-auto opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity">
+                              <X size={11} style={{ color: "var(--rose)" }} />
+                            </button>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </>
@@ -711,18 +813,17 @@ export default function MasterPlanPage() {
             <div className="card px-5 py-4 space-y-2">
               <input autoFocus className="input-fairy w-full text-sm" placeholder="Pot name" value={newPot.name} onChange={e => setNewPot(d => ({ ...d, name: e.target.value }))} />
               <input className="input-fairy w-full text-sm" placeholder="Rule…" value={newPot.rule} onChange={e => setNewPot(d => ({ ...d, rule: e.target.value }))} />
-              <input className="input-fairy w-full text-sm" type="number" placeholder="Target (£) — leave blank if none" value={newPot.target_amount} onChange={e => setNewPot(d => ({ ...d, target_amount: e.target.value }))} />
+              <div className="flex gap-2">
+                <input className="input-fairy flex-1 text-sm" type="number" placeholder="Target (£)" value={newPot.target_amount} onChange={e => setNewPot(d => ({ ...d, target_amount: e.target.value }))} />
+                <input className="input-fairy flex-1 text-sm" type="number" placeholder="Monthly (£)" value={newPot.monthly_target} onChange={e => setNewPot(d => ({ ...d, monthly_target: e.target.value }))} />
+              </div>
               <div className="flex gap-2 justify-end">
                 <button onClick={() => setAddingPot(false)} className="text-xs px-3 py-1.5 rounded-xl" style={{ background: "var(--cream-dark)", color: "var(--text-soft)" }}>Cancel</button>
                 <button onClick={addPot} className="btn-primary text-xs px-4 py-1.5">Add Pot</button>
               </div>
             </div>
           ) : (
-            <button
-              onClick={() => setAddingPot(true)}
-              className="w-full card px-4 py-3 flex items-center justify-center gap-2 text-sm transition-opacity hover:opacity-70"
-              style={{ color: "var(--text-soft)", border: "1.5px dashed rgba(200,184,224,0.4)" }}
-            >
+            <button onClick={() => setAddingPot(true)} className="w-full card px-4 py-3 flex items-center justify-center gap-2 text-sm transition-opacity hover:opacity-70" style={{ color: "var(--text-soft)", border: "1.5px dashed rgba(200,184,224,0.4)" }}>
               <Plus size={15} /> Add savings pot
             </button>
           )}

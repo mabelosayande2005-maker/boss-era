@@ -70,6 +70,16 @@ async function ensureTables() {
     text       TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT NOW()
   )`;
+  await sql`ALTER TABLE mp_pots ADD COLUMN IF NOT EXISTS monthly_target NUMERIC(10,2)`;
+  await sql`ALTER TABLE mp_pots ADD COLUMN IF NOT EXISTS deadline DATE`;
+  await sql`CREATE TABLE IF NOT EXISTS mp_pot_deposits (
+    id           SERIAL PRIMARY KEY,
+    pot_id       INTEGER REFERENCES mp_pots(id) ON DELETE CASCADE,
+    amount       NUMERIC(10,2) NOT NULL,
+    deposit_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    note         TEXT,
+    created_at   TIMESTAMP DEFAULT NOW()
+  )`;
 }
 
 async function seedData() {
@@ -180,6 +190,18 @@ async function seedData() {
     }
   }
 
+  await sql`UPDATE mp_pots SET monthly_target = 200, deadline = '2027-04-01' WHERE name = 'Brooklyn Trip' AND monthly_target IS NULL`;
+  const sumBuf = await sql`SELECT id FROM mp_pots WHERE name = 'Summer Buffer'`;
+  if (sumBuf.length === 0) {
+    await sql`INSERT INTO mp_pots (name, rule, target_amount, saved_amount, monthly_target, sort_order)
+      VALUES ('Summer Buffer', 'Buffer for summer when tutoring income dips. Build during term time.', 500, 0, 50, 11)`;
+  }
+  const mag = await sql`SELECT id FROM mp_pots WHERE name = 'Magazine'`;
+  if (mag.length === 0) {
+    await sql`INSERT INTO mp_pots (name, rule, target_amount, saved_amount, monthly_target, sort_order)
+      VALUES ('Magazine', 'Funds for creating and printing The 21 Issue annually.', 200, 0, 20, 12)`;
+  }
+
   const openCount = await sql`SELECT COUNT(*) FROM mp_open_items`;
   if (Number(openCount[0].count) === 0) {
     for (const [text, sort_order] of [
@@ -199,7 +221,7 @@ export async function GET() {
     await ensureTables();
     await seedData();
 
-    const [ovRows, priorities, timeline, pots, trips, rules, projRows, projectItems, openItems, ideas] =
+    const [ovRows, priorities, timeline, pots, trips, rules, projRows, projectItems, openItems, ideas, deposits] =
       await Promise.all([
         sql`SELECT * FROM mp_overview`,
         sql`SELECT * FROM mp_priorities ORDER BY sort_order ASC, id ASC`,
@@ -211,14 +233,17 @@ export async function GET() {
         sql`SELECT * FROM mp_project_items ORDER BY sort_order ASC, id ASC`,
         sql`SELECT * FROM mp_open_items ORDER BY sort_order ASC, id ASC`,
         sql`SELECT * FROM mp_ideas ORDER BY created_at DESC`,
+        sql`SELECT * FROM mp_pot_deposits ORDER BY deposit_date DESC, created_at DESC`,
       ]);
 
     const overview = Object.fromEntries(ovRows.map(r => [r.key, r.value]));
     const project = projRows.length > 0
       ? { ...projRows[0], start_date: norm(projRows[0].start_date), end_date: norm(projRows[0].end_date) }
       : null;
+    const potsNorm = pots.map(p => ({ ...p, deadline: norm(p.deadline) }));
+    const depositsNorm = deposits.map(d => ({ ...d, deposit_date: norm(d.deposit_date) }));
 
-    return NextResponse.json({ overview, priorities, timeline, pots, trips, rules, project, projectItems, openItems, ideas });
+    return NextResponse.json({ overview, priorities, timeline, pots: potsNorm, trips, rules, project, projectItems, openItems, ideas, deposits: depositsNorm });
   } catch (e) {
     console.error("[master-plan GET]", e);
     return NextResponse.json({ error: String(e) }, { status: 500 });
@@ -264,12 +289,36 @@ export async function POST(req: Request) {
     }
 
     if (action === "add_pot") {
-      const [row] = await sql`INSERT INTO mp_pots (name, rule, target_amount, saved_amount, sort_order) VALUES (${body.name as string}, ${(body.rule as string) || null}, ${(body.targetAmount as number) || null}, 0, 99) RETURNING *`;
-      return NextResponse.json({ pot: row });
+      const [row] = await sql`INSERT INTO mp_pots (name, rule, target_amount, saved_amount, monthly_target, sort_order) VALUES (${body.name as string}, ${(body.rule as string) || null}, ${(body.targetAmount as number) || null}, 0, ${(body.monthlyTarget as number) || null}, 99) RETURNING *`;
+      return NextResponse.json({ pot: { ...row, deadline: norm(row.deadline) } });
     }
     if (action === "update_pot") {
-      const [row] = await sql`UPDATE mp_pots SET name = ${body.name as string}, rule = ${(body.rule as string) || null}, target_amount = ${(body.targetAmount as number | null) ?? null}, saved_amount = ${(body.savedAmount as number) ?? 0} WHERE id = ${body.id as number} RETURNING *`;
-      return NextResponse.json({ pot: row });
+      const [row] = await sql`UPDATE mp_pots SET
+        name = ${body.name as string},
+        rule = ${(body.rule as string) || null},
+        target_amount = ${(body.targetAmount as number | null) ?? null},
+        saved_amount = ${(body.savedAmount as number) ?? 0},
+        monthly_target = ${(body.monthlyTarget as number | null) ?? null},
+        deadline = ${(body.deadline as string) || null}
+        WHERE id = ${body.id as number} RETURNING *`;
+      return NextResponse.json({ pot: { ...row, deadline: norm(row.deadline) } });
+    }
+    if (action === "log_deposit") {
+      const [dep] = await sql`
+        INSERT INTO mp_pot_deposits (pot_id, amount, deposit_date, note)
+        VALUES (${body.potId as number}, ${body.amount as number}, ${(body.depositDate as string) || new Date().toISOString().slice(0, 10)}, ${(body.note as string) || null})
+        RETURNING *
+      `;
+      const [pot] = await sql`UPDATE mp_pots SET saved_amount = saved_amount + ${body.amount as number} WHERE id = ${body.potId as number} RETURNING *`;
+      return NextResponse.json({ deposit: { ...dep, deposit_date: norm(dep.deposit_date) }, pot: { ...pot, deadline: norm(pot.deadline) } });
+    }
+    if (action === "delete_deposit") {
+      const rows = await sql`SELECT * FROM mp_pot_deposits WHERE id = ${body.id as number}`;
+      if (rows.length === 0) return NextResponse.json({ ok: true });
+      const dep = rows[0];
+      await sql`DELETE FROM mp_pot_deposits WHERE id = ${body.id as number}`;
+      const [pot] = await sql`UPDATE mp_pots SET saved_amount = GREATEST(0, saved_amount - ${dep.amount as number}) WHERE id = ${dep.pot_id as number} RETURNING *`;
+      return NextResponse.json({ ok: true, pot: { ...pot, deadline: norm(pot.deadline) } });
     }
     if (action === "update_saved") {
       const [row] = await sql`UPDATE mp_pots SET saved_amount = ${body.savedAmount as number} WHERE id = ${body.id as number} RETURNING *`;
