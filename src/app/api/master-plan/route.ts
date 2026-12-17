@@ -567,6 +567,10 @@ export async function POST(req: Request) {
       const [row] = await sql`UPDATE mp_milestone_tasks SET completed = ${body.completed as boolean} WHERE id = ${body.id as number} RETURNING *`;
       return NextResponse.json({ item: row });
     }
+    if (action === "update_milestone_task") {
+      const [row] = await sql`UPDATE mp_milestone_tasks SET text = ${body.text as string}, done_when = ${(body.doneWhen as string) || null} WHERE id = ${body.id as number} RETURNING *`;
+      return NextResponse.json({ item: row });
+    }
     if (action === "add_milestone_task") {
       const [row] = await sql`INSERT INTO mp_milestone_tasks (milestone_id, text, done_when, sort_order) VALUES (${body.milestoneId as number}, ${body.text as string}, ${(body.doneWhen as string) || null}, 99) RETURNING *`;
       return NextResponse.json({ item: row });
@@ -574,6 +578,18 @@ export async function POST(req: Request) {
     if (action === "delete_milestone_task") {
       await sql`DELETE FROM mp_milestone_tasks WHERE id = ${body.id as number}`;
       return NextResponse.json({ ok: true });
+    }
+    if (action === "update_milestone") {
+      const [row] = await sql`UPDATE mp_monthly_milestones SET title = ${(body.title as string) || null}, notes = ${(body.notes as string) || null} WHERE id = ${body.id as number} RETURNING *`;
+      return NextResponse.json({ milestone: row });
+    }
+    if (action === "update_milestone_notes") {
+      const [row] = await sql`UPDATE mp_monthly_milestones SET notes = ${(body.notes as string) || null} WHERE id = ${body.id as number} RETURNING *`;
+      return NextResponse.json({ milestone: row });
+    }
+    if (action === "update_pot_monthly_target") {
+      const [row] = await sql`UPDATE mp_pots SET monthly_target = ${(body.monthlyTarget as number) ?? null} WHERE id = ${body.id as number} RETURNING *`;
+      return NextResponse.json({ pot: { ...row, deadline: norm(row.deadline) } });
     }
 
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });

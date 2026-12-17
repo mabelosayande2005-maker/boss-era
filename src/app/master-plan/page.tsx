@@ -90,9 +90,17 @@ export default function MasterPlanPage() {
   const [projectItems,   setProjectItems]   = useState<ProjectItem[]>([]);
   const [openItems,      setOpenItems]      = useState<OpenItem[]>([]);
   const [ideas,          setIdeas]          = useState<Idea[]>([]);
-  const [milestones,     setMilestones]     = useState<Milestone[]>([]);
-  const [milestoneTasks, setMilestoneTasks] = useState<MilestoneTask[]>([]);
-  const [expandedMonths, setExpandedMonths] = useState<Set<number>>(new Set([1]));
+  const [milestones,         setMilestones]         = useState<Milestone[]>([]);
+  const [milestoneTasks,     setMilestoneTasks]     = useState<MilestoneTask[]>([]);
+  const [expandedMonths,     setExpandedMonths]     = useState<Set<number>>(new Set([1]));
+  const [editingMsTaskId,    setEditingMsTaskId]    = useState<number | null>(null);
+  const [msTaskDraft,        setMsTaskDraft]        = useState({ text: "", done_when: "" });
+  const [addingTaskToMs,     setAddingTaskToMs]     = useState<number | null>(null);
+  const [newMsTask,          setNewMsTask]          = useState({ text: "", done_when: "" });
+  const [editingMsId,        setEditingMsId]         = useState<number | null>(null);
+  const [msDraft,            setMsDraft]             = useState({ title: "", notes: "" });
+  const [editingPotTargetMs, setEditingPotTargetMs] = useState<number | null>(null);
+  const [potTargetDrafts,    setPotTargetDrafts]    = useState<Record<number, string>>({});
 
   // ── editing state ──
   const [editMission,   setEditMission]   = useState(false);
@@ -354,9 +362,37 @@ export default function MasterPlanPage() {
     setMilestoneTasks(t => t.map(x => x.id === id ? { ...x, completed: !completed } : x));
     await mp({ action: "toggle_milestone_task", id, completed: !completed });
   };
+  const saveMilestoneTask = async (id: number) => {
+    if (!msTaskDraft.text.trim()) return;
+    const data = await mp({ action: "update_milestone_task", id, text: msTaskDraft.text.trim(), doneWhen: msTaskDraft.done_when.trim() || null });
+    if (data.item) setMilestoneTasks(t => t.map(x => x.id === id ? data.item as MilestoneTask : x));
+    setEditingMsTaskId(null);
+  };
+  const addMilestoneTaskFromForm = async (milestoneId: number) => {
+    if (!newMsTask.text.trim()) return;
+    const data = await mp({ action: "add_milestone_task", milestoneId, text: newMsTask.text.trim(), doneWhen: newMsTask.done_when.trim() || null });
+    if (data.item) setMilestoneTasks(t => [...t, data.item as MilestoneTask]);
+    setNewMsTask({ text: "", done_when: "" });
+    setAddingTaskToMs(null);
+  };
   const deleteMilestoneTask = async (id: number) => {
     setMilestoneTasks(t => t.filter(x => x.id !== id));
     await mp({ action: "delete_milestone_task", id });
+  };
+  const saveMilestone = async (id: number) => {
+    const data = await mp({ action: "update_milestone", id, title: msDraft.title.trim() || null, notes: msDraft.notes.trim() || null });
+    if (data.milestone) setMilestones(m => m.map(x => x.id === id ? data.milestone as Milestone : x));
+    setEditingMsId(null);
+  };
+  const savePotTargets = async () => {
+    const updates = Object.entries(potTargetDrafts).map(([potId, val]) => {
+      const id = parseInt(potId);
+      const monthlyTarget = parseFloat(val) || null;
+      return mp({ action: "update_pot_monthly_target", id, monthlyTarget })
+        .then(d => { if (d.pot) setPots(p => p.map(x => x.id === id ? d.pot as Pot : x)); });
+    });
+    await Promise.all(updates);
+    setEditingPotTargetMs(null);
   };
   const toggleExpandedMonth = (msId: number) =>
     setExpandedMonths(s => { const n = new Set(s); n.has(msId) ? n.delete(msId) : n.add(msId); return n; });
@@ -656,123 +692,285 @@ export default function MasterPlanPage() {
       {tab === "milestones" && (
         <div className="space-y-3">
           <p className="text-xs px-1" style={{ color: "var(--text-soft)" }}>
-            Month-by-month targets for 2027. Check off tasks as you complete them. Expected pot balances are calculated from each pot&apos;s monthly target.
+            Month-by-month targets for 2027. Tick tasks off, edit them with the pencil, or add new ones. Pot balances are calculated from each pot&apos;s monthly target — tap the pencil to change them.
           </p>
           {milestones.map(ms => {
             const tasks = milestoneTasks.filter(t => t.milestone_id === ms.id);
-            const done = tasks.filter(t => t.completed).length;
-            const isOpen = expandedMonths.has(ms.id);
+            const done  = tasks.filter(t => t.completed).length;
+            const isOpen         = expandedMonths.has(ms.id);
+            const isAddingTask   = addingTaskToMs === ms.id;
+            const isEditingPots  = editingPotTargetMs === ms.id;
             const monthColors = [
               "var(--sage)", "var(--lavender)", "var(--rose)", "var(--gold)",
               "var(--sage)", "var(--lavender)", "var(--rose)", "var(--gold)",
               "var(--sage)", "var(--lavender)", "var(--rose)", "var(--gold)",
             ];
-            const accent = monthColors[(ms.month - 1) % monthColors.length];
+            const accent     = monthColors[(ms.month - 1) % monthColors.length];
             const activePots = pots.filter(p => p.monthly_target && parseFloat(p.monthly_target) > 0);
             return (
               <div key={ms.id} className="card overflow-hidden" style={{ border: `1.5px solid ${accent}22` }}>
                 {/* Month header */}
-                <button
-                  onClick={() => toggleExpandedMonth(ms.id)}
-                  className="w-full px-5 py-4 flex items-center gap-3 text-left"
-                  style={{ background: "transparent" }}
-                >
-                  <div className="w-1 h-10 rounded-full flex-shrink-0" style={{ background: accent }} />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-display font-bold italic text-lg" style={{ color: "var(--text-dark)" }}>
-                        {ms.title ?? `Month ${ms.month} 2027`}
-                      </span>
-                      {tasks.length > 0 && (
-                        <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ background: done === tasks.length ? "var(--sage-pale)" : accent + "18", color: done === tasks.length ? "var(--sage)" : accent }}>
-                          {done}/{tasks.length} done
+                <div className="w-full px-5 py-4 flex items-center gap-2">
+                  <button
+                    onClick={() => toggleExpandedMonth(ms.id)}
+                    className="flex items-center gap-3 flex-1 text-left min-w-0"
+                    style={{ background: "transparent" }}
+                  >
+                    <div className="w-1 h-10 rounded-full flex-shrink-0" style={{ background: accent }} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-display font-bold italic text-lg" style={{ color: "var(--text-dark)" }}>
+                          {ms.title ?? `Month ${ms.month} 2027`}
                         </span>
+                        {tasks.length > 0 && (
+                          <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ background: done === tasks.length ? "var(--sage-pale)" : accent + "18", color: done === tasks.length ? "var(--sage)" : accent }}>
+                            {done}/{tasks.length} done
+                          </span>
+                        )}
+                      </div>
+                      {ms.notes && !isOpen && (
+                        <p className="text-xs mt-0.5 truncate" style={{ color: "var(--text-soft)" }}>{ms.notes}</p>
                       )}
                     </div>
-                    {ms.notes && !isOpen && (
-                      <p className="text-xs mt-0.5 truncate" style={{ color: "var(--text-soft)" }}>{ms.notes}</p>
-                    )}
-                  </div>
-                  <ChevronDown size={16} className="flex-shrink-0 transition-transform" style={{ color: "var(--text-soft)", transform: isOpen ? "rotate(180deg)" : "rotate(0deg)" }} />
-                </button>
+                  </button>
+                  <button
+                    onClick={() => { setEditingMsId(ms.id); setMsDraft({ title: ms.title ?? "", notes: ms.notes ?? "" }); if (!isOpen) toggleExpandedMonth(ms.id); }}
+                    className="w-7 h-7 flex items-center justify-center rounded-full hover:opacity-70 transition-opacity shrink-0"
+                    style={{ background: "var(--cream-dark)", color: "var(--text-soft)" }}
+                  >
+                    <Pencil size={12} />
+                  </button>
+                  <button
+                    onClick={() => toggleExpandedMonth(ms.id)}
+                    className="w-7 h-7 flex items-center justify-center rounded-full shrink-0"
+                    style={{ background: "transparent" }}
+                  >
+                    <ChevronDown size={16} className="transition-transform" style={{ color: "var(--text-soft)", transform: isOpen ? "rotate(180deg)" : "rotate(0deg)" }} />
+                  </button>
+                </div>
 
                 {isOpen && (
                   <div className="px-5 pb-4 space-y-3" style={{ borderTop: `1px solid ${accent}18` }}>
-                    {/* Notes */}
-                    {ms.notes && (
-                      <p className="text-sm pt-3 leading-relaxed" style={{ color: "var(--text-mid)" }}>{ms.notes}</p>
-                    )}
 
-                    {/* Task checklist */}
-                    <div className="space-y-2 pt-1">
-                      {tasks.map(task => (
-                        <div key={task.id} className="group">
-                          <div
-                            className="flex items-start gap-3 px-3 py-2.5 rounded-xl"
-                            style={{ background: task.completed ? "var(--sage-pale)" : "rgba(250,246,240,0.7)" }}
-                          >
+                    {/* Title + Notes — editable via header pencil */}
+                    <div className="pt-3">
+                      {editingMsId === ms.id ? (
+                        <div className="space-y-2">
+                          <div>
+                            <label className="text-xs mb-1 block" style={{ color: "var(--text-soft)" }}>Month title</label>
                             <input
-                              type="checkbox"
-                              className="checkbox-fairy shrink-0 mt-0.5"
-                              checked={task.completed}
-                              onChange={() => toggleMilestoneTask(task.id, task.completed)}
+                              autoFocus
+                              className="input-fairy w-full text-sm font-semibold"
+                              value={msDraft.title}
+                              onChange={e => setMsDraft(d => ({ ...d, title: e.target.value }))}
+                              onKeyDown={e => { if (e.key === "Escape") setEditingMsId(null); }}
                             />
-                            <div className="flex-1 min-w-0">
-                              <span
-                                className="text-sm leading-snug"
-                                style={{
-                                  color: task.completed ? "var(--text-soft)" : "var(--text-dark)",
-                                  textDecoration: task.completed ? "line-through" : "none",
-                                }}
-                              >
-                                {task.text}
-                              </span>
-                              {task.done_when && (
-                                <p className="text-xs mt-0.5 leading-snug" style={{ color: "var(--text-soft)" }}>
-                                  ✓ {task.done_when}
-                                </p>
-                              )}
-                            </div>
-                            <button
-                              onClick={() => deleteMilestoneTask(task.id)}
-                              className="opacity-0 group-hover:opacity-50 hover:!opacity-100 transition-opacity mt-0.5 shrink-0"
-                            >
-                              <X size={12} style={{ color: "var(--text-soft)" }} />
-                            </button>
+                          </div>
+                          <div>
+                            <label className="text-xs mb-1 block" style={{ color: "var(--text-soft)" }}>Focus note</label>
+                            <textarea
+                              className="input-fairy w-full text-sm resize-none"
+                              rows={2}
+                              value={msDraft.notes}
+                              onChange={e => setMsDraft(d => ({ ...d, notes: e.target.value }))}
+                              onKeyDown={e => { if (e.key === "Escape") setEditingMsId(null); }}
+                            />
+                          </div>
+                          <div className="flex gap-2 justify-end">
+                            <button onClick={() => setEditingMsId(null)} className="text-xs px-3 py-1.5 rounded-xl" style={{ background: "var(--cream-dark)", color: "var(--text-soft)" }}>Cancel</button>
+                            <button onClick={() => saveMilestone(ms.id)} className="btn-primary text-xs px-4 py-1.5">Save</button>
                           </div>
                         </div>
-                      ))}
+                      ) : (
+                        <p className="text-sm leading-relaxed" style={{ color: "var(--text-mid)" }}>
+                          {ms.notes ?? <span style={{ color: "var(--text-soft)", fontStyle: "italic" }}>No focus note — tap pencil on the header to add one</span>}
+                        </p>
+                      )}
                     </div>
 
-                    {/* Expected pot balances */}
+                    {/* Task checklist — fully editable */}
+                    <div className="space-y-1.5">
+                      {tasks.map(task => {
+                        const isEditing = editingMsTaskId === task.id;
+                        return (
+                          <div key={task.id} className="group">
+                            {isEditing ? (
+                              <div className="space-y-1.5 px-3 py-2.5 rounded-xl" style={{ background: "rgba(255,255,255,0.9)", border: "1.5px solid rgba(200,184,224,0.3)" }}>
+                                <input
+                                  autoFocus
+                                  className="input-fairy w-full text-sm"
+                                  placeholder="Task…"
+                                  value={msTaskDraft.text}
+                                  onChange={e => setMsTaskDraft(d => ({ ...d, text: e.target.value }))}
+                                  onKeyDown={e => { if (e.key === "Escape") setEditingMsTaskId(null); }}
+                                />
+                                <input
+                                  className="input-fairy w-full text-xs"
+                                  placeholder="Done when… (optional)"
+                                  value={msTaskDraft.done_when}
+                                  onChange={e => setMsTaskDraft(d => ({ ...d, done_when: e.target.value }))}
+                                  onKeyDown={e => { if (e.key === "Enter") saveMilestoneTask(task.id); if (e.key === "Escape") setEditingMsTaskId(null); }}
+                                />
+                                <div className="flex gap-2 justify-end">
+                                  <button onClick={() => setEditingMsTaskId(null)} className="text-xs px-3 py-1.5 rounded-xl" style={{ background: "var(--cream-dark)", color: "var(--text-soft)" }}>Cancel</button>
+                                  <button onClick={() => saveMilestoneTask(task.id)} className="btn-primary text-xs px-4 py-1.5">Save</button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div
+                                className="flex items-start gap-3 px-3 py-2.5 rounded-xl"
+                                style={{ background: task.completed ? "var(--sage-pale)" : "rgba(250,246,240,0.7)" }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  className="checkbox-fairy shrink-0 mt-0.5"
+                                  checked={task.completed}
+                                  onChange={() => toggleMilestoneTask(task.id, task.completed)}
+                                />
+                                <div className="flex-1 min-w-0">
+                                  <span
+                                    className="text-sm leading-snug"
+                                    style={{
+                                      color: task.completed ? "var(--text-soft)" : "var(--text-dark)",
+                                      textDecoration: task.completed ? "line-through" : "none",
+                                    }}
+                                  >
+                                    {task.text}
+                                  </span>
+                                  {task.done_when && (
+                                    <p className="text-xs mt-0.5 leading-snug" style={{ color: "var(--text-soft)" }}>
+                                      ✓ {task.done_when}
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1 mt-0.5 shrink-0">
+                                  <button
+                                    onClick={() => { setEditingMsTaskId(task.id); setMsTaskDraft({ text: task.text, done_when: task.done_when ?? "" }); }}
+                                    className="w-6 h-6 flex items-center justify-center rounded-full hover:opacity-70"
+                                    style={{ background: "var(--cream-dark)", color: "var(--text-soft)" }}
+                                  >
+                                    <Pencil size={11} />
+                                  </button>
+                                  <button
+                                    onClick={() => deleteMilestoneTask(task.id)}
+                                    className="w-6 h-6 flex items-center justify-center rounded-full hover:opacity-70"
+                                    style={{ background: "var(--cream-dark)", color: "var(--text-soft)" }}
+                                  >
+                                    <X size={11} />
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      {/* Add task */}
+                      {isAddingTask ? (
+                        <div className="space-y-1.5 px-3 py-2.5 rounded-xl" style={{ background: "rgba(255,255,255,0.8)", border: "1.5px dashed rgba(200,184,224,0.4)" }}>
+                          <input
+                            autoFocus
+                            className="input-fairy w-full text-sm"
+                            placeholder="Task or milestone…"
+                            value={newMsTask.text}
+                            onChange={e => setNewMsTask(d => ({ ...d, text: e.target.value }))}
+                            onKeyDown={e => { if (e.key === "Escape") { setAddingTaskToMs(null); setNewMsTask({ text: "", done_when: "" }); } }}
+                          />
+                          <input
+                            className="input-fairy w-full text-xs"
+                            placeholder="Done when… (optional)"
+                            value={newMsTask.done_when}
+                            onChange={e => setNewMsTask(d => ({ ...d, done_when: e.target.value }))}
+                            onKeyDown={e => { if (e.key === "Enter") addMilestoneTaskFromForm(ms.id); if (e.key === "Escape") { setAddingTaskToMs(null); setNewMsTask({ text: "", done_when: "" }); } }}
+                          />
+                          <div className="flex gap-2 justify-end">
+                            <button onClick={() => { setAddingTaskToMs(null); setNewMsTask({ text: "", done_when: "" }); }} className="text-xs px-3 py-1.5 rounded-xl" style={{ background: "var(--cream-dark)", color: "var(--text-soft)" }}>Cancel</button>
+                            <button onClick={() => addMilestoneTaskFromForm(ms.id)} className="btn-primary text-xs px-4 py-1.5">Add</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => { setAddingTaskToMs(ms.id); setNewMsTask({ text: "", done_when: "" }); }}
+                          className="w-full px-3 py-2 flex items-center justify-center gap-1.5 rounded-xl text-xs transition-opacity hover:opacity-70"
+                          style={{ color: "var(--text-soft)", border: "1.5px dashed rgba(200,184,224,0.35)" }}
+                        >
+                          <Plus size={12} /> Add task or check
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Expected pot balances — editable */}
                     {activePots.length > 0 && (
                       <div className="pt-2" style={{ borderTop: `1px solid ${accent}15` }}>
-                        <p className="text-[10px] uppercase tracking-widest font-semibold mb-2" style={{ color: "var(--text-soft)" }}>
-                          Expected pot balances · end of {ms.title?.split(" ")[0]}
-                        </p>
-                        <div className="flex gap-2 flex-wrap">
-                          {activePots.map(pot => {
-                            const monthly = parseFloat(pot.monthly_target!);
-                            const expected = monthly * ms.month;
-                            const target = pot.target_amount ? parseFloat(pot.target_amount) : null;
-                            const hit = target !== null && expected >= target;
-                            return (
-                              <div
-                                key={pot.id}
-                                className="flex flex-col px-2.5 py-1.5 rounded-xl"
-                                style={{
-                                  background: hit ? "rgba(143,173,160,0.15)" : "rgba(212,168,83,0.08)",
-                                  border: `1px solid ${hit ? "rgba(143,173,160,0.3)" : "rgba(212,168,83,0.2)"}`,
-                                }}
-                              >
-                                <span className="text-[10px]" style={{ color: "var(--text-soft)" }}>{pot.name}</span>
-                                <span className="text-xs font-semibold" style={{ color: hit ? "var(--sage)" : "var(--gold)" }}>
-                                  £{expected.toFixed(0)}{hit ? " ✓" : target ? ` / £${target.toFixed(0)}` : ""}
-                                </span>
-                              </div>
-                            );
-                          })}
+                        <div className="flex items-center gap-2 mb-2">
+                          <p className="text-[10px] uppercase tracking-widest font-semibold" style={{ color: "var(--text-soft)" }}>
+                            Expected pot balances · end of {ms.title?.split(" ")[0]}
+                          </p>
+                          <button
+                            onClick={() => {
+                              if (isEditingPots) {
+                                setEditingPotTargetMs(null);
+                              } else {
+                                setEditingPotTargetMs(ms.id);
+                                setPotTargetDrafts(Object.fromEntries(activePots.map(p => [p.id, p.monthly_target ?? ""])));
+                              }
+                            }}
+                            className="ml-auto w-5 h-5 flex items-center justify-center rounded-full hover:opacity-70 transition-opacity"
+                            style={{ background: isEditingPots ? "var(--sage)" : "var(--cream-dark)", color: isEditingPots ? "white" : "var(--text-soft)" }}
+                          >
+                            <Pencil size={10} />
+                          </button>
                         </div>
+
+                        {isEditingPots ? (
+                          <div className="space-y-2">
+                            {activePots.map(pot => (
+                              <div key={pot.id} className="flex items-center gap-2">
+                                <span className="text-xs flex-1 truncate" style={{ color: "var(--text-dark)" }}>{pot.name}</span>
+                                <span className="text-xs shrink-0" style={{ color: "var(--text-soft)" }}>£/month</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  className="input-fairy text-sm text-right"
+                                  style={{ width: "76px" }}
+                                  value={potTargetDrafts[pot.id] ?? ""}
+                                  onChange={e => setPotTargetDrafts(d => ({ ...d, [pot.id]: e.target.value }))}
+                                />
+                              </div>
+                            ))}
+                            <div className="flex gap-2 justify-between items-center pt-1">
+                              <p className="text-[10px]" style={{ color: "var(--text-soft)" }}>Changes apply across all months</p>
+                              <div className="flex gap-2">
+                                <button onClick={() => setEditingPotTargetMs(null)} className="text-xs px-3 py-1.5 rounded-xl" style={{ background: "var(--cream-dark)", color: "var(--text-soft)" }}>Cancel</button>
+                                <button onClick={savePotTargets} className="btn-primary text-xs px-4 py-1.5">Save all</button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex gap-2 flex-wrap">
+                            {activePots.map(pot => {
+                              const monthly  = parseFloat(pot.monthly_target!);
+                              const expected = monthly * ms.month;
+                              const target   = pot.target_amount ? parseFloat(pot.target_amount) : null;
+                              const hit      = target !== null && expected >= target;
+                              return (
+                                <div
+                                  key={pot.id}
+                                  className="flex flex-col px-2.5 py-1.5 rounded-xl"
+                                  style={{
+                                    background: hit ? "rgba(143,173,160,0.15)" : "rgba(212,168,83,0.08)",
+                                    border: `1px solid ${hit ? "rgba(143,173,160,0.3)" : "rgba(212,168,83,0.2)"}`,
+                                  }}
+                                >
+                                  <span className="text-[10px]" style={{ color: "var(--text-soft)" }}>{pot.name}</span>
+                                  <span className="text-xs font-semibold" style={{ color: hit ? "var(--sage)" : "var(--gold)" }}>
+                                    £{expected.toFixed(0)}{hit ? " ✓" : target ? ` / £${target.toFixed(0)}` : ""}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
